@@ -1,0 +1,59 @@
+import cv2
+import mediapipe as mp
+import numpy as np
+
+# Initialize MediaPipe pose
+mp_pose = mp.solutions.pose
+pose = mp_pose.Pose()
+mp_drawing = mp.solutions.drawing_utils
+
+def extract_keypoints(frame):
+    """Extract pose keypoints from a frame."""
+    results = pose.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+    if results.pose_landmarks:
+        return np.array([[lm.x, lm.y, lm.z] for lm in results.pose_landmarks.landmark])
+    return None
+
+def compare_poses(user_pose, ref_pose):
+    """Compare two sets of keypoints and return a similarity score."""
+    if user_pose is None or ref_pose is None:
+        return 0
+    # Normalize poses (scale-invariant)
+    user_pose = user_pose - np.mean(user_pose, axis=0)
+    ref_pose = ref_pose - np.mean(ref_pose, axis=0)
+    # Compute similarity (cosine similarity)
+    dot = np.sum(user_pose * ref_pose)
+    norm = np.linalg.norm(user_pose) * np.linalg.norm(ref_pose)
+    return dot / norm if norm != 0 else 0
+
+# Load reference dance video
+ref_cap = cv2.VideoCapture("reference_dance.mp4")
+user_cap = cv2.VideoCapture(0)  # webcam
+
+while True:
+    ret_ref, ref_frame = ref_cap.read()
+    ret_user, user_frame = user_cap.read()
+    if not ret_ref or not ret_user:
+        break
+
+    ref_pose = extract_keypoints(ref_frame)
+    user_pose = extract_keypoints(user_frame)
+
+    score = compare_poses(user_pose, ref_pose)
+
+    # Draw user pose
+    results_user = pose.process(cv2.cvtColor(user_frame, cv2.COLOR_BGR2RGB))
+    if results_user.pose_landmarks:
+        mp_drawing.draw_landmarks(user_frame, results_user.pose_landmarks, mp_pose.POSE_CONNECTIONS)
+
+    cv2.putText(user_frame, f"Score: {score:.2f}", (30, 50),
+                cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2)
+
+    cv2.imshow("Dance Game", user_frame)
+
+    if cv2.waitKey(1) & 0xFF == ord('q'):
+        break
+
+ref_cap.release()
+user_cap.release()
+cv2.destroyAllWindows()
